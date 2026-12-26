@@ -9,3 +9,5 @@ node_modules/
 dist/
 /data/
 *twiggy_genie_v1*.zip
+/AGENTS.md
+/SESSION.md

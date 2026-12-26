@@ -8,6 +8,7 @@ __pycache__/
 node_modules/
 dist/
 /data/
+/twiggy_genie_data/
 *twiggy_genie_v1*.zip
 /AGENTS.md
 /SESSION.md

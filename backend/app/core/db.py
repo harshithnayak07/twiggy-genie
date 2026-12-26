@@ -22,7 +22,10 @@ def postgres_url(value: str, variable: str = "DATABASE_URL") -> URL:
 
 def create_database_engine() -> Engine:
     return create_engine(
-        postgres_url(Settings().database_url), pool_pre_ping=True, connect_args={"connect_timeout": 5}
+        postgres_url(Settings().database_url),
+        pool_pre_ping=True,
+        hide_parameters=True,
+        connect_args={"connect_timeout": 5},
     )
 
 

@@ -1,11 +1,16 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
+from app.core.config import Settings
 from app.core.db import check_database, create_database_engine
+from app.core.security import validate_jwt_settings
+from app.routers.identity import router as identity_router
 
 
 @asynccontextmanager
@@ -20,15 +25,33 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await run_in_threadpool(check_database, engine)
         except SQLAlchemyError:
             raise RuntimeError("PostgreSQL startup check failed. Verify DATABASE_URL and database access.") from None
+        settings = Settings()
+        try:
+            validate_jwt_settings(settings)
+        except ValueError as error:
+            raise RuntimeError(str(error)) from None
         app.state.db_engine = engine
+        app.state.settings = settings
         yield
     finally:
         if hasattr(app.state, "db_engine"):
             del app.state.db_engine
+            del app.state.settings
         await run_in_threadpool(engine.dispose)
 
 
 app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
+app.include_router(identity_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request: Request, _error: RequestValidationError) -> JSONResponse:
+    return JSONResponse(status_code=422, content={"detail": "Invalid request fields."})
+
+
+@app.exception_handler(SQLAlchemyError)
+async def database_error(_request: Request, _error: SQLAlchemyError) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": "Database operation unavailable."})
 
 
 @app.get("/api/health")

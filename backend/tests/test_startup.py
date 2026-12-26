@@ -24,3 +24,15 @@ def test_connection_failure_is_redacted_and_disposes_engine(monkeypatch):
         pytest.fail("Startup accepted an unavailable database.")
     assert "private" not in str(error.value)
     engine.dispose.assert_called_once_with()
+
+
+def test_short_jwt_secret_fails_startup_and_disposes_engine(monkeypatch):
+    engine = Mock()
+    monkeypatch.setattr(main, "create_database_engine", lambda: engine)
+    monkeypatch.setattr(main, "check_database", Mock())
+    monkeypatch.setenv("JWT_SECRET", "private-short-value")
+
+    with pytest.raises(RuntimeError, match="JWT_SECRET") as error, TestClient(main.app):
+        pytest.fail("Startup accepted a short JWT secret.")
+    assert "private-short-value" not in str(error.value)
+    engine.dispose.assert_called_once_with()

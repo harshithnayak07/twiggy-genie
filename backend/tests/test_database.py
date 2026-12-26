@@ -12,7 +12,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.schema import CreateSchema
 
 from app.core.config import PROJECT_ROOT, Settings
-from app.core.db import postgres_url
 from app.main import app
 from app.models import (
     Base,
@@ -31,18 +30,10 @@ from app.scripts.seed import DATASET_DIR, seed_catalog
 
 
 @pytest.fixture
-def database():
-    settings = Settings()
-    development = postgres_url(settings.database_url)
-    url = postgres_url(settings.test_database_url, "TEST_DATABASE_URL")
-    if not development.database or not url.database or development.database == url.database:
-        pytest.fail("Configure distinct named PostgreSQL databases for development and tests.")
-
-    engine = create_engine(url, connect_args={"connect_timeout": 5})
+def database(test_database_url):
+    engine = create_engine(test_database_url, connect_args={"connect_timeout": 5})
     try:
         with engine.connect() as connection, connection.begin() as transaction:
-            if connection.scalar(text("SELECT current_database()")) != url.database:
-                pytest.fail("The PostgreSQL test connection reached an unexpected database.")
             schema = f"test_{uuid4().hex}"
             connection.execute(CreateSchema(schema))
             connection.execute(text(f"SET LOCAL search_path TO {schema}"))
@@ -76,10 +67,28 @@ def test_migration_round_trip(database):
     assert set(inspect(connection).get_table_names()) == tables | {"alembic_version"}
 
 
+def test_migration_preserves_existing_account(database):
+    connection, config = database
+    command.upgrade(config, "0001")
+    user_id = connection.scalar(text(
+        "INSERT INTO users (email, password_hash) VALUES ('Legacy@Example.COM', 'old-hash') RETURNING id"
+    ))
+    connection.execute(
+        text("INSERT INTO user_profiles (user_id, diet, city) VALUES (:id, 'egg', 'Pune')"),
+        {"id": user_id},
+    )
+    command.upgrade(config, "head")
+    user = connection.execute(select(User.__table__).where(User.id == user_id)).mappings().one()
+    profile = connection.execute(select(UserProfile.__table__).where(UserProfile.user_id == user_id)).mappings().one()
+    assert (user["email"], user["password_hash"]) == ("legacy@example.com", "old-hash")
+    assert (profile["diet"], profile["city"], profile["name"]) == ("eggetarian", "Pune", None)
+
+
 def test_application_startup_on_test_database(database, monkeypatch):
     connection, _ = database
     expected_database = connection.scalar(text("SELECT current_database()"))
     monkeypatch.setenv("DATABASE_URL", Settings().test_database_url)
+    monkeypatch.setenv("JWT_SECRET", "test signing key only with at least 32 bytes")
     with TestClient(app) as client:
         assert client.get("/api/health").json() == {"status": "ok"}
         engine = app.state.db_engine

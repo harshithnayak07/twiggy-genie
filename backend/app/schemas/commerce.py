@@ -65,6 +65,11 @@ class DishRead(BaseModel):
     eta_minutes: int | None = None
 
 
+class DishDetail(DishRead):
+    restaurant_id: str
+    restaurant_name: str
+
+
 class MenuRead(BaseModel):
     restaurant: RestaurantRead
     dishes: list[DishRead]
@@ -110,7 +115,8 @@ class OrderRead(BaseModel):
     items: list[Line]
     eta_minutes: int | None
     estimated_delivery_at: datetime | None
-    confirmed_at: datetime | None
+    confirmed_at: datetime | None = None
+    created_at: datetime | None = None
 
 
 class PreviewRead(OrderRead):

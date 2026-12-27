@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.core.dependencies import CurrentUser, Database, prevent_caching
 from app.schemas.commerce import (
-    AddItem, Approval, CartRead, DishId, MenuFilters, MenuRead, OrderRead, OrderToken,
+    AddItem, Approval, CartRead, DishDetail, DishId, MenuFilters, MenuRead, OrderRead, OrderToken,
     PreviewRead, QuantityChange, RestaurantFilters, RestaurantId, RestaurantRead,
 )
 from app.services import commerce
@@ -26,6 +26,11 @@ def get_menu(
     user_id: CurrentUser, session: Database,
 ) -> MenuRead:
     return commerce.get_menu(session, user_id, restaurant_id, filters)
+
+
+@router.get("/dishes/{dish_id}")
+def get_dish(dish_id: DishId, user_id: CurrentUser, session: Database) -> DishDetail:
+    return commerce.get_dish(session, user_id, dish_id)
 
 
 @router.post("/cart")
@@ -73,6 +78,15 @@ def approve_high_total(order_id: UUID, body: Approval, user_id: CurrentUser, ses
 @router.post("/orders/{order_id}/place")
 def place_order(order_id: UUID, body: OrderToken, user_id: CurrentUser, session: Database) -> OrderRead:
     return commerce.place_order(session, user_id, order_id, body.confirmation_token)
+
+
+@router.get("/orders")
+def list_orders(
+    user_id: CurrentUser, session: Database,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+    offset: Annotated[int, Query(ge=0, le=1000)] = 0,
+) -> list[OrderRead]:
+    return commerce.list_orders(session, user_id, limit=limit, offset=offset)
 
 
 @router.get("/orders/{order_id}")

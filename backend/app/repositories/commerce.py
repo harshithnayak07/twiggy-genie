@@ -35,6 +35,10 @@ def menu_dishes(session: Session, restaurant_id: str) -> list[Dish]:
     return list(session.scalars(select(Dish).where(Dish.restaurant_id == restaurant_id).order_by(Dish.id)))
 
 
+def get_dish(session: Session, dish_id: str) -> Dish | None:
+    return session.get(Dish, dish_id)
+
+
 def get_profile(session: Session, user_id: UUID, *, lock: bool = False) -> UserProfile | None:
     query = select(UserProfile).where(UserProfile.user_id == user_id)
     return session.scalar(query.with_for_update(read=True) if lock else query)
@@ -69,6 +73,18 @@ def load_catalog(
 def get_order(session: Session, user_id: UUID, order_id: UUID) -> Order | None:
     query = select(Order).where(Order.id == order_id, Order.user_id == user_id).with_for_update()
     return session.scalar(query)
+
+
+def list_orders(session: Session, user_id: UUID, *, limit: int, offset: int) -> list[Order]:
+    query = (
+        select(Order)
+        .where(Order.user_id == user_id, Order.confirmed_at.is_not(None))
+        .options(selectinload(Order.items))
+        .order_by(Order.created_at.desc(), Order.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    return list(session.scalars(query))
 
 
 def database_now(session: Session) -> datetime:

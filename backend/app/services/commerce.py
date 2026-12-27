@@ -13,7 +13,8 @@ from app.models import Cart, CartItem, Dish, Order, OrderItem, Restaurant, UserP
 from app.models.commerce import HIGH_TOTAL
 from app.repositories import commerce as repo
 from app.schemas.commerce import (
-    CartRead, DishRead, Line, MenuFilters, MenuRead, OrderRead, PreviewRead, RestaurantFilters, RestaurantRead,
+    CartRead, DishDetail, DishRead, Line, MenuFilters, MenuRead, OrderRead, PreviewRead, RestaurantFilters,
+    RestaurantRead,
 )
 from app.services.delivery import delivery_location, estimate_delivery, simulated_status, travel_minutes
 
@@ -83,6 +84,18 @@ def get_menu(session: Session, user_id: UUID, restaurant_id: str, filters: MenuF
             continue
         dishes.append(DishRead.model_validate(dish).model_copy(update={"eta_minutes": eta}))
     return MenuRead(restaurant=restaurant, dishes=dishes, eta_basis=basis if travel is not None else None)
+
+
+def get_dish(session: Session, user_id: UUID, dish_id: str) -> DishDetail:
+    require_profile(session, user_id)
+    dish = repo.get_dish(session, dish_id)
+    if dish is None:
+        raise CommerceError(404, "dish_not_found", "Dish not found.")
+    return DishDetail(
+        **DishRead.model_validate(dish).model_dump(),
+        restaurant_id=dish.restaurant_id,
+        restaurant_name=dish.restaurant.name,
+    )
 
 
 def require_cart(session: Session, user_id: UUID, *, create: bool = False, write: bool = False) -> Cart:
@@ -173,7 +186,7 @@ def order_summary(order: Order) -> OrderRead:
     return OrderRead(
         id=order.id, status=order.status, cart_version=order.cart_version,
         total=order.total, eta_minutes=order.eta_minutes, estimated_delivery_at=delivery_at,
-        confirmed_at=order.confirmed_at,
+        confirmed_at=order.confirmed_at, created_at=order.created_at,
         items=[
             Line(dish_id=item.dish_id, quantity=item.quantity, unit_price=item.unit_price)
             for item in sorted(order.items, key=lambda row: row.dish_id)
@@ -276,6 +289,15 @@ def place_order(session: Session, user_id: UUID, order_id: UUID, token: str) -> 
         cart.items.clear()
         cart.version += 1
         return order_summary(order)
+
+
+def list_orders(session: Session, user_id: UUID, limit: int = 50, offset: int = 0) -> list[OrderRead]:
+    with session.begin():
+        now = repo.database_now(session)
+        orders = repo.list_orders(session, user_id, limit=limit, offset=offset)
+        for order in orders:
+            order.status = simulated_status(order, now)
+        return [order_summary(order) for order in orders]
 
 
 def track_order(session: Session, user_id: UUID, order_id: UUID) -> OrderRead:

@@ -198,6 +198,35 @@ def test_city_only_eta_filters_and_multi_restaurant_cart(shop):
     assert order_action(shop, path, headers, "place", quote).status_code == 200
 
 
+def test_order_history_isolation_status_and_cancellation(shop):
+    owner = shopper(shop)
+    other = shopper(shop, "history-other@example.com")
+    assert shop.get("/api/orders", headers=owner).json() == []
+    add(shop, owner)
+    # A preview draft must never appear in order history.
+    preview(shop, owner)
+    path, quote = preview(shop, owner)
+    assert order_action(shop, path, owner, "confirm", quote, approved=True).status_code == 200
+    placed = order_action(shop, path, owner, "place", quote).json()
+    history = shop.get("/api/orders", headers=owner)
+    assert history.status_code == 200
+    assert [row["id"] for row in history.json()] == [placed["id"]]
+    assert history.json()[0]["items"][0]["dish_id"] == "D0001"
+    assert history.json()[0]["created_at"]
+    assert shop.get("/api/orders", headers=other).json() == []
+    assert shop.get("/api/orders/not-a-uuid", headers=owner).status_code == 422
+    with app.state.db_engine.begin() as connection:
+        connection.execute(text(
+            "UPDATE orders SET created_at = now() - interval '1 hour', "
+            "confirmed_at = now() - interval '2 minutes' WHERE id = :id"
+        ), {"id": placed["id"]})
+    assert shop.get("/api/orders", headers=owner).json()[0]["status"] == "preparing"
+    cancelled = shop.post(path + "/cancel", headers=owner)
+    assert cancelled.status_code == 200 and cancelled.json()["status"] == "cancelled"
+    assert shop.get("/api/orders", headers=owner).json()[0]["status"] == "cancelled"
+    assert shop.post(path + "/cancel", headers=other).status_code == 404
+
+
 def test_simulator_and_concurrent_placement(shop):
     headers = shopper(shop)
     with ThreadPoolExecutor(max_workers=2) as workers:

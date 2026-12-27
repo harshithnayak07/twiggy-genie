@@ -3,50 +3,18 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import jwt
-import pytest
-from alembic import command
-from alembic.config import Config
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
-from sqlalchemy.schema import CreateSchema, DropSchema
 
-from app.core.config import PROJECT_ROOT
 from app.core.security import JWT_ISSUER
 from app.main import app
 from app.models import User
 from app.schemas.identity import Login
 from app.services import identity
 
-TEST_SECRET = "test signing key for identity tests, with at least 48 bytes"
+from conftest import TEST_JWT_SECRET
 PASSWORD = "a long sample password for tests"
-
-
-@pytest.fixture
-def client(test_database_url, monkeypatch):
-    schema = f"test_identity_{uuid4().hex}"
-    engine = create_engine(test_database_url, hide_parameters=True)
-    try:
-        with engine.begin() as connection:
-            connection.execute(CreateSchema(schema))
-        try:
-            with engine.begin() as connection:
-                connection.execute(text(f"SET LOCAL search_path TO {schema}"))
-                config = Config(str(PROJECT_ROOT / "backend" / "alembic.ini"))
-                config.attributes["connection"] = connection
-                command.upgrade(config, "head")
-            url = test_database_url.update_query_dict({"options": f"-csearch_path={schema}"})
-            monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
-            monkeypatch.setenv("JWT_SECRET", TEST_SECRET)
-            monkeypatch.setenv("JWT_EXPIRY_MINUTES", "12")
-            with TestClient(app) as test_client:
-                yield test_client
-        finally:
-            with engine.begin() as connection:
-                connection.execute(DropSchema(schema, cascade=True))
-    finally:
-        engine.dispose()
 
 
 def register(client, email: str) -> dict[str, str]:
@@ -64,7 +32,7 @@ def test_registration_normalizes_email_and_hashes_password(client):
     assert user["email"] == "person@example.com"
     assert user["password_hash"].startswith("$argon2id$")
     assert PASSWORD not in user["password_hash"]
-    claims = jwt.decode(headers["Authorization"][7:], TEST_SECRET, algorithms=["HS256"], issuer=JWT_ISSUER)
+    claims = jwt.decode(headers["Authorization"][7:], TEST_JWT_SECRET, algorithms=["HS256"], issuer=JWT_ISSUER)
     assert claims["sub"] == str(user["id"])
     assert claims["exp"] - claims["iat"] == 12 * 60
 
@@ -120,14 +88,14 @@ def test_validation_and_invalid_tokens_do_not_leak_credentials(client):
     assert client.patch("/api/profile", json={}).status_code == 401
 
     headers = register(client, "person@example.com")
-    claims = jwt.decode(headers["Authorization"][7:], TEST_SECRET, algorithms=["HS256"])
+    claims = jwt.decode(headers["Authorization"][7:], TEST_JWT_SECRET, algorithms=["HS256"])
     expired = claims | {"exp": datetime.now(timezone.utc) - timedelta(seconds=1)}
     tokens = (
-        jwt.encode(expired, TEST_SECRET, algorithm="HS256"),
+        jwt.encode(expired, TEST_JWT_SECRET, algorithm="HS256"),
         jwt.encode(claims, "wrong signing key of more than 32 bytes", algorithm="HS256"),
-        jwt.encode(claims, TEST_SECRET, algorithm="HS384"),
-        jwt.encode(claims | {"sub": "not-a-uuid"}, TEST_SECRET, algorithm="HS256"),
-        jwt.encode({k: v for k, v in claims.items() if k != "exp"}, TEST_SECRET, algorithm="HS256"),
+        jwt.encode(claims, TEST_JWT_SECRET, algorithm="HS384"),
+        jwt.encode(claims | {"sub": "not-a-uuid"}, TEST_JWT_SECRET, algorithm="HS256"),
+        jwt.encode({k: v for k, v in claims.items() if k != "exp"}, TEST_JWT_SECRET, algorithm="HS256"),
     )
     for token in tokens:
         response = client.get("/api/profile", headers={"Authorization": f"Bearer {token}"})

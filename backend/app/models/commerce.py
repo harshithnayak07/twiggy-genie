@@ -4,11 +4,13 @@ from uuid import UUID
 
 from sqlalchemy import (
     CheckConstraint, Connection, DateTime, ForeignKey, ForeignKeyConstraint, Index,
-    Numeric, String, UniqueConstraint, func, select, text, update,
+    Numeric, String, UniqueConstraint, func, or_, select, text, update,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
+
+HIGH_TOTAL = Decimal("2000.00")
 
 
 class Cart(Base):
@@ -46,6 +48,18 @@ class Order(Base):
         ),
         CheckConstraint("cart_version >= 1", name="ck_orders_cart_version"),
         CheckConstraint("total >= 0", name="ck_orders_total"),
+        CheckConstraint(
+            "(prep_minutes IS NULL AND eta_minutes IS NULL) OR "
+            "(prep_minutes IS NOT NULL AND eta_minutes IS NOT NULL AND "
+            "prep_minutes >= 0 AND eta_minutes > prep_minutes)",
+            name="ck_orders_eta",
+        ),
+        CheckConstraint(
+            "(approved_at IS NULL OR (approved_at >= created_at AND approved_at < confirmation_expires_at)) "
+            "AND (high_total_approved_at IS NULL OR (approved_at IS NOT NULL AND total > 2000 "
+            "AND high_total_approved_at >= approved_at AND high_total_approved_at < confirmation_expires_at))",
+            name="ck_orders_approval_times",
+        ),
         CheckConstraint("length(confirmation_digest) = 64", name="ck_orders_confirmation_digest"),
         CheckConstraint("confirmation_expires_at > created_at", name="ck_orders_confirmation_expiry"),
         CheckConstraint(
@@ -78,6 +92,10 @@ class Order(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     confirmation_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    high_total_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    prep_minutes: Mapped[int | None]
+    eta_minutes: Mapped[int | None]
 
     items: Mapped[list["OrderItem"]] = relationship(
         back_populates="order", cascade="all, delete-orphan", passive_deletes=True
@@ -99,6 +117,8 @@ class Order(Base):
                 cls.confirmation_digest == digest,
                 cls.confirmed_at.is_(None),
                 cls.confirmation_expires_at > now,
+                cls.approved_at.is_not(None),
+                or_(cls.total <= HIGH_TOTAL, cls.high_total_approved_at.is_not(None)),
                 current_cart,
             )
             .values(confirmed_at=now, status="confirmed")

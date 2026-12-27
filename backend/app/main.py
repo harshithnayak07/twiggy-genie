@@ -10,6 +10,8 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import Settings
 from app.core.db import check_database, create_database_engine
 from app.core.security import validate_jwt_settings
+from app.guardrails.commerce import CommerceError
+from app.routers.commerce import router as commerce_router
 from app.routers.identity import router as identity_router
 
 
@@ -42,6 +44,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
 app.include_router(identity_router)
+app.include_router(commerce_router)
+
+
+@app.exception_handler(CommerceError)
+async def commerce_error(_request: Request, error: CommerceError) -> JSONResponse:
+    return JSONResponse(status_code=error.status, content={"detail": {"code": error.code, "message": str(error)}})
 
 
 @app.exception_handler(RequestValidationError)

@@ -2,7 +2,7 @@ from collections.abc import Iterator
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, HTTPException, Request
+from fastapi import Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
@@ -24,3 +24,11 @@ def current_user_id(
     if user_id is None:
         raise HTTPException(401, "Invalid or missing access token.", headers={"WWW-Authenticate": "Bearer"})
     return user_id
+
+
+def prevent_caching(response: Response) -> None:
+    response.headers["Cache-Control"] = "no-store"
+
+
+Database = Annotated[Session, Depends(get_session)]
+CurrentUser = Annotated[UUID, Depends(current_user_id)]

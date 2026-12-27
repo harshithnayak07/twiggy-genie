@@ -1,22 +1,12 @@
-from typing import Annotated
-from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException, Request
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from sqlalchemy.orm import Session
-
-from app.core.dependencies import current_user_id, get_session
+from app.core.dependencies import CurrentUser, Database, prevent_caching
 from app.core.security import issue_access_token
 from app.repositories.identity import find_profile
 from app.schemas.identity import AccessToken, Login, ProfilePatch, ProfileRead, Registration
 from app.services.identity import authenticate, register, update_profile
 
-def prevent_caching(response: Response) -> None:
-    response.headers["Cache-Control"] = "no-store"
-
-
 router = APIRouter(prefix="/api", dependencies=[Depends(prevent_caching)])
-Database = Annotated[Session, Depends(get_session)]
-CurrentUser = Annotated[UUID, Depends(current_user_id)]
 
 
 @router.post("/auth/register", status_code=201)

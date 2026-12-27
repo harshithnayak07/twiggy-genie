@@ -1,8 +1,18 @@
+from uuid import uuid4
+
 import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 
-from app.core.config import Settings
+from sqlalchemy.schema import CreateSchema, DropSchema
+
+from app.core.config import PROJECT_ROOT, Settings
 from app.core.db import postgres_url
+from app.main import app
+
+TEST_JWT_SECRET = "test signing key for API tests, with at least 48 bytes"
 
 
 @pytest.fixture
@@ -20,3 +30,29 @@ def test_database_url():
     finally:
         engine.dispose()
     return url
+
+
+@pytest.fixture
+def client(test_database_url, monkeypatch):
+    schema = f"test_api_{uuid4().hex}"
+    engine = create_engine(test_database_url, hide_parameters=True)
+    try:
+        with engine.begin() as connection:
+            connection.execute(CreateSchema(schema))
+        try:
+            with engine.begin() as connection:
+                connection.execute(text(f"SET LOCAL search_path TO {schema}"))
+                config = Config(str(PROJECT_ROOT / "backend" / "alembic.ini"))
+                config.attributes["connection"] = connection
+                command.upgrade(config, "head")
+            url = test_database_url.update_query_dict({"options": f"-csearch_path={schema}"})
+            monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
+            monkeypatch.setenv("JWT_SECRET", TEST_JWT_SECRET)
+            monkeypatch.setenv("JWT_EXPIRY_MINUTES", "12")
+            with TestClient(app) as test_client:
+                yield test_client
+        finally:
+            with engine.begin() as connection:
+                connection.execute(DropSchema(schema, cascade=True))
+    finally:
+        engine.dispose()

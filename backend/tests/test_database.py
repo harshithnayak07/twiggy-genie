@@ -190,6 +190,8 @@ def test_user_data_and_order_snapshots(database):
 
     confirmed = {"confirmed_at": now, "status": "confirmed"}
     digest = values["confirmation_digest"]
+    assert Order.claim_confirmation(connection, user_id=owner, digest=digest) is None
+    connection.execute(orders.update().where(orders.c.id == order_id).values(approved_at=now))
     assert Order.claim_confirmation(connection, user_id=other, digest=digest) is None
     assert Order.claim_confirmation(connection, user_id=owner, digest=digest) == order_id
     assert Order.claim_confirmation(connection, user_id=owner, digest=digest) is None
@@ -199,12 +201,13 @@ def test_user_data_and_order_snapshots(database):
         "confirmation_digest": "c" * 64,
         "created_at": now - timedelta(minutes=10),
         "confirmation_expires_at": now,
+        "approved_at": now - timedelta(minutes=2),
     }
     assert_rejected(connection, orders.insert().values(expired | confirmed), "23514")
     connection.execute(orders.insert().values(expired))
     assert Order.claim_confirmation(connection, user_id=owner, digest=expired["confirmation_digest"]) is None
 
-    stale = values | {"confirmation_digest": "d" * 64}
+    stale = values | {"confirmation_digest": "d" * 64, "approved_at": now}
     connection.execute(orders.insert().values(stale))
     connection.execute(carts.update().where(carts.c.id == cart_id).values(version=version + 2))
     assert Order.claim_confirmation(connection, user_id=owner, digest=stale["confirmation_digest"]) is None

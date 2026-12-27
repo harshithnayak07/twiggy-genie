@@ -18,3 +18,5 @@ class Settings(BaseSettings):
     test_database_url: str = ""
     jwt_secret: SecretStr = SecretStr("")
     jwt_expiry_minutes: int = Field(default=30, ge=1, le=1440)
+    mcp_allowed_hosts: str = ""
+    mcp_allowed_origins: str = ""

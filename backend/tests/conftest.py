@@ -33,7 +33,7 @@ def test_database_url():
 
 
 @pytest.fixture
-def client(test_database_url, monkeypatch):
+def isolated_api_database(test_database_url, monkeypatch):
     schema = f"test_api_{uuid4().hex}"
     engine = create_engine(test_database_url, hide_parameters=True)
     try:
@@ -49,10 +49,15 @@ def client(test_database_url, monkeypatch):
             monkeypatch.setenv("DATABASE_URL", url.render_as_string(hide_password=False))
             monkeypatch.setenv("JWT_SECRET", TEST_JWT_SECRET)
             monkeypatch.setenv("JWT_EXPIRY_MINUTES", "12")
-            with TestClient(app) as test_client:
-                yield test_client
+            yield url
         finally:
             with engine.begin() as connection:
                 connection.execute(DropSchema(schema, cascade=True))
     finally:
         engine.dispose()
+
+
+@pytest.fixture
+def client(isolated_api_database):
+    with TestClient(app) as test_client:
+        yield test_client

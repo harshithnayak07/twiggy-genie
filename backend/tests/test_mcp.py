@@ -1,22 +1,17 @@
 import asyncio
-import socket
+from threading import Event
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from threading import Event, Thread
-from time import monotonic, sleep
 
 import httpx
 import jwt
-import pytest
-import uvicorn
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
 from app.main import app
 from app.mcp import tools
-from app.scripts.seed import seed_catalog
 from conftest import TEST_JWT_SECRET
 
 EXPECTED_TOOLS = {
@@ -24,37 +19,6 @@ EXPECTED_TOOLS = {
     "preview_order", "place_order", "track_order", "cancel_order",
 }
 PROFILE = {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": "5000"}
-
-
-@pytest.fixture
-def live_app(isolated_api_database, monkeypatch):
-    monkeypatch.setenv("MCP_ALLOWED_HOSTS", "mcp.example.test")
-    monkeypatch.setenv("MCP_ALLOWED_ORIGINS", "https://assistant.example.test")
-    engine = create_engine(isolated_api_database, hide_parameters=True)
-    try:
-        with engine.begin() as connection:
-            assert seed_catalog(connection) == (120, 3000)
-    finally:
-        engine.dispose()
-
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        base = f"http://127.0.0.1:{listener.getsockname()[1]}"
-        server = uvicorn.Server(uvicorn.Config(app, log_level="error", timeout_graceful_shutdown=3))
-        worker = Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-        worker.start()
-        try:
-            deadline = monotonic() + 10
-            while not server.started and worker.is_alive() and monotonic() < deadline:
-                sleep(0.02)
-            assert server.started
-            yield base
-        finally:
-            server.should_exit = True
-            worker.join(10)
-            assert not worker.is_alive()
-            assert not hasattr(app.state, "mcp_manager")
-            assert not hasattr(app.state, "db_engine")
 
 
 async def eval_account(http: httpx.AsyncClient, **profile) -> dict[str, str]:

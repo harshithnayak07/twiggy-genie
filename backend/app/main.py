@@ -15,6 +15,7 @@ from app.guardrails.commerce import CommerceError
 from app.mcp.server import MCPEndpoint, create_mcp_manager
 from app.routers.commerce import router as commerce_router
 from app.routers.evaluation import router as evaluation_router
+from app.routers.genie import router as genie_router
 from app.routers.identity import router as identity_router
 
 
@@ -53,6 +54,7 @@ app = FastAPI(title="Twiggy Genie", lifespan=lifespan)
 app.include_router(identity_router)
 app.include_router(commerce_router)
 app.include_router(evaluation_router)
+app.include_router(genie_router)
 app.router.routes.append(Route("/mcp", MCPEndpoint()))
 
 
